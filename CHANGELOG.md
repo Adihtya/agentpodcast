@@ -17,6 +17,7 @@ Notable changes to Agent Podcast. Versions follow [Semantic Versioning](https://
 
 ### Fixed
 
+- Host names and script labels now accept letters from any alphabet and match without regard to case. (#22)
 - Redirected CLI output uses UTF-8 so Unicode script text and diagnostics remain readable on Windows. (#54)
 - Release candidates such as `v0.40.19-rc0` are skipped with `stable_only`, also when only the tag says so. (#33)
 - Edge TTS waits between retries, so a short drop no longer stops the render. (#34)

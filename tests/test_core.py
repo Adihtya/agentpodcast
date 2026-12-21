@@ -63,12 +63,29 @@ def test_unicode_host_labels_preserve_configured_names():
     assert not core.validate_script(text, show, sources_map())["errors"]
 
 
-def test_unicode_host_names_must_be_distinct_after_casefolding():
+def test_decomposed_script_label_matches_composed_host():
+    show = make_show(hosts=[{"name": "José", "voice": "v"}])
+    text = script("## 01 · Hello\nJOSE\u0301: Welcome.\n[Sources: 1]\n")
+    _, blocks = core.parse_script(text, show["hosts"])
+    assert blocks[0]["lines"] == [{"speaker": "José", "text": "Welcome."}]
+
+
+def test_hosts_and_unknown_labels_accept_combining_marks():
+    hosts = [{"name": name, "voice": "v"} for name in ("Jose\u0301", "प्रिया")]
+    show = make_show(hosts=hosts)
+    text = script("## 01 · Hello\nJOSÉ: Hi.\nप्रिया: Hello.\nसीमा: Bye.\n[Sources: 1]\n")
+    _, blocks = core.parse_script(text, show["hosts"])
+    assert [line["speaker"] for line in blocks[0]["lines"]] == ["José", "प्रिया"]
+    assert blocks[0]["unknown"] == ["सीमा"]
+
+
+@pytest.mark.parametrize("names", [("Weiß", "WEISS"), ("José", "JOSE\u0301")])
+def test_unicode_host_names_must_be_distinct_after_casefolding(names):
     with pytest.raises(core.ConfigError, match="duplicate host name"):
-        make_show(hosts=[{"name": name, "voice": "v"} for name in ("Weiß", "WEISS")])
+        make_show(hosts=[{"name": name, "voice": "v"} for name in names])
 
 
-@pytest.mark.parametrize("name", ["2Zoë", "_Zoë", "Zoë!", "李" * 25])
+@pytest.mark.parametrize("name", ["2Zoë", "_Zoë", "\u0301Zoë", "Zoë!", "李" * 25])
 def test_unicode_host_names_still_require_a_short_label_starting_with_a_letter(name):
     with pytest.raises(core.ConfigError, match="one word"):
         make_show(hosts=[{"name": name, "voice": "v"}])

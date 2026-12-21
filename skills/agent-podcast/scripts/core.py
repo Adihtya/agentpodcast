@@ -277,7 +277,10 @@ def _speaker_token(name: str) -> bool:
     return (
         1 <= len(name) <= 24
         and name[0].isalpha()
-        and all(char.isalpha() or char.isdecimal() or char in "-_" for char in name[1:])
+        and all(
+            char.isalpha() or char.isdecimal() or char in "-_" or unicodedata.category(char).startswith("M")
+            for char in name[1:]
+        )
     )
 
 
@@ -351,10 +354,11 @@ def validate_show(data: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(host, dict):
             raise ConfigError(f"{where}: must be a mapping")
         name = _as_str(_require(host, "name", where), f"{where}.name").strip()
+        name = unicodedata.normalize("NFC", name)
         if not _speaker_token(name):
             raise ConfigError(
                 f"{where}.name: use one word of up to 24 characters starting with a letter, "
-                "followed by letters, digits, `-` or `_` "
+                "followed by letters, combining marks, digits, `-` or `_` "
                 f"(it becomes the script label), got {name!r}"
             )
         if name.casefold() in seen_names:
@@ -1523,7 +1527,7 @@ def parse_source_ids(body: str) -> tuple[list[int], list[str]]:
 
 def parse_script(text: str, hosts: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     meta, body = split_frontmatter(text)
-    speakers = {host["name"].casefold(): host["name"] for host in hosts}
+    speakers = {unicodedata.normalize("NFC", host["name"]).casefold(): host["name"] for host in hosts}
     sources_re = re.compile(r"^\[Sources:\s*(?P<body>.*?)\]\s*$", re.I)
     blocks: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -1563,6 +1567,7 @@ def parse_script(text: str, hosts: list[dict[str, Any]]) -> tuple[dict[str, Any]
         label, separator, speech = line.partition(":")
         if not separator or not speech:
             continue
+        label = unicodedata.normalize("NFC", label)
         canonical = speakers.get(label.casefold())
         if canonical is not None:
             current["lines"].append({"speaker": canonical, "text": speech.strip()})

@@ -40,7 +40,7 @@ Set `audio.model` explicitly. Model names are provider-specific and get retired.
 
 ## `check` complains about a figure
 
-That is the validator doing its job. The figure is not in the summary of any source cited by that block. Open the link, verify it, and either keep it with confidence or remove it. It is a warning, not a bug.
+That is the validator doing its job. The figure is not in the text of any source cited by that block. By default that text is the feed summary, often one line; with `edition.fetch_articles: true` it is the whole article, and most of these warnings go away. Open the link, verify it, and either keep it with confidence or remove it. It is a warning, not a bug.
 
 ## The episode number is wrong
 

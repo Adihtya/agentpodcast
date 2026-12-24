@@ -64,7 +64,9 @@ Units are compared too:
 - A figure with a scale needs the same value: `3.8 million` is supported by "3,800,000" or "3.8m", not by "3.8 points" or "3,800".
 - A plain number is supported by the same value, or by the same number with a unit. The unit words above are English, so a script that says "10 por ciento" or "5 millones" is checked as `10` and `5`, and is found in "10%" or "5 million".
 
-A warning means the figure is not in the cited text; open the link and either verify it or remove it. The check is a safety net, not proof: a figure can appear in a summary and still be used wrongly.
+The day of the edition's own date is not checked the first time the first block says it (`Thursday, 24 December`). Any other date is.
+
+A warning means the figure is not in the cited text; open the link and verify it, and remove it only if you cannot. A script does not need zero warnings. The check is a safety net, not proof: a figure can appear in a summary and still be used wrongly.
 
 ## Length
 

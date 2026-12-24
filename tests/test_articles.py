@@ -112,6 +112,31 @@ def test_fetch_article_says_why_there_is_no_text(monkeypatch, answer, reason):
         agentpodcast.fetch_article("https://e.com/a")
 
 
+def test_latin_1_is_read_as_browsers_do(monkeypatch):
+    page = html("Cuesta 5 € y “funciona”. " * 20)
+    serve(monkeypatch, Response(page.encode("cp1252"), Content_Type="text/html; charset=ISO-8859-1"))
+    assert "Cuesta 5 € y “funciona”." in agentpodcast.fetch_article("https://e.com/a")
+
+
+def test_a_page_that_never_ends_is_given_up(monkeypatch):
+    class Drip(Response):
+        def read1(self, size=-1):
+            clock[0] += 10
+            return b"<p>x</p>"
+
+    clock = [0.0]
+    monkeypatch.setattr(agentpodcast.time, "monotonic", lambda: clock[0])
+    serve(monkeypatch, Drip(b""))
+    with pytest.raises(RuntimeError, match="took longer than 30 seconds"):
+        agentpodcast.fetch_article("https://e.com/a")
+    assert clock[0] == 40
+
+
+def test_a_huge_page_is_cut(monkeypatch):
+    monkeypatch.setattr(agentpodcast, "ARTICLE_MAX_BYTES", 100_000)
+    assert len(agentpodcast.read_page(Response(b"x" * 300_000))) == 100_000
+
+
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://e.com/a", ""])
 def test_only_web_links_are_opened(monkeypatch, url):
     seen = serve(monkeypatch, Response(PAGE.encode()))
@@ -134,6 +159,18 @@ def test_a_story_uses_the_other_articles_when_its_own_fails(monkeypatch):
     assert texts == {1: "new\nhttps://e.com/new\n\ntext of https://e.com/new\n\n"
                         "older\nhttps://e.com/older\n\ntext of https://e.com/older"}
     assert errors == {"2": "HTTP 402"}
+
+
+def test_the_brief_says_when_the_text_is_from_another_article():
+    own = {"title": "Own", "url": "https://a.com/own", "source_name": "A", "topic": "world", "summary": "S."}
+    other = "Theirs\nhttps://b.com/theirs\n\nText of theirs."
+    texts = {1: other, 2: f"Own\nhttps://a.com/own\n\nText of own.\n\n{other}"}
+    brief = core.render_brief(make_show(), "2026-11-25", [own, own], articles=texts)
+    first, second = brief.split("### [1]")[1].split("### [2]")
+    assert "own article could not be read. From another article about it, Theirs (https://b.com/theirs)" in first
+    assert "Text of theirs." in first
+    assert "\nFrom the article (" in second and "could not be read" not in second
+    assert "Text of own." in second and "Text of theirs." not in second
 
 
 # --------------------------------------------------------------------------- #

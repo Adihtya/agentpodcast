@@ -1638,12 +1638,19 @@ def render_brief(
             )
         lines += ["", story.get("summary") or "(no summary in the feed; open the link if it matters)", ""]
         if articles.get(index):
-            # Without the headline and link at the top of the file: they are above.
-            body = articles[index].split("\n\n", 1)[-1]
+            # Each article in the file is its headline and link, a blank line and its text.
+            head, _, rest = articles[index].partition("\n\n")
+            headline, _, link = head.rpartition("\n")
+            origin = "From the article"
+            if link != story["url"]:
+                origin = (
+                    "The story's own article could not be read. "
+                    f"From another article about it, {headline} ({link})"
+                )
             lines += [
-                f"From the article ({count_words(body)} words in `{ARTICLES_DIR}/{index}.txt`):",
+                f"{origin} ({count_words(rest)} words in `{ARTICLES_DIR}/{index}.txt`):",
                 "",
-                shorten(body, EXCERPT_CHARS),
+                shorten(rest.split("\n\n", 1)[0], EXCERPT_CHARS),
                 "",
             ]
         elif article_errors.get(str(index)):
@@ -1922,6 +1929,12 @@ def figure_supported(token: str, unit: str | None, corpus: str) -> bool:
     return False
 
 
+def edition_day(edition: Any) -> str:
+    """The day of the month of an edition named after its date (`2026-12-24`), or ""."""
+    match = re.match(r"\d{4}-\d\d-(\d\d)(?!\d)", str(edition or ""))
+    return match.group(1).lstrip("0") if match else ""
+
+
 def validate_script(
     text: str,
     show: dict[str, Any],
@@ -1935,6 +1948,7 @@ def validate_script(
     speakers_seen: set[str] = set()
     words = 0
     check_runs = len(show["hosts"]) > 1
+    own_day = edition_day(meta.get("edition"))
     if not blocks:
         errors.append("the script has no blocks: each one starts with `## 01 · Title`")
     for index, block in enumerate(blocks, 1):
@@ -1986,6 +2000,9 @@ def validate_script(
         )
         body = " ".join(line["text"] for line in block["lines"])
         for token, unit in extract_figures(body):
+            if index == 1 and token == own_day and not unit:
+                own_day = ""  # "Thursday, 24 December": the opening says the date once
+                continue
             if not figure_supported(token, unit, corpus):
                 warnings.append(
                     f"block {index} ({label}): figure `{token}{unit or ''}` is not in the cited {where}"

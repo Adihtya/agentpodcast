@@ -334,11 +334,32 @@ def fetch(url: str, tries: int = 3, timeout: int = 20) -> bytes:
     raise RuntimeError(f"{type(last).__name__}: {last}") from last
 
 
-ARTICLE_TIMEOUT = 15
+ARTICLE_TIMEOUT = 15  # seconds without an answer
+ARTICLE_DEADLINE = 30  # seconds for a whole page, however slowly it arrives
 ARTICLE_MAX_BYTES = 5_000_000
 # The story's own article and, when other feeds carried it too, the newest of theirs.
 ARTICLES_PER_STORY = 3
 CHARSET_RE = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.I)
+
+
+def read_page(response: Any) -> bytes:
+    """The body of a page, up to a size and a total time.
+
+    The socket timeout only limits each wait, so a server that sends a few bytes at a
+    time could hold `collect` for as long as it liked.
+    """
+    deadline = time.monotonic() + ARTICLE_DEADLINE
+    parts: list[bytes] = []
+    size = 0
+    while size < ARTICLE_MAX_BYTES:
+        part = response.read1(min(65536, ARTICLE_MAX_BYTES - size))
+        if not part:
+            break
+        parts.append(part)
+        size += len(part)
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"the page took longer than {ARTICLE_DEADLINE} seconds")
+    return b"".join(parts)
 
 
 def fetch_article(url: str) -> str:
@@ -355,7 +376,7 @@ def fetch_article(url: str) -> str:
             kind = response.headers.get_content_type()
             charset = response.headers.get_content_charset()
             encoding = (response.headers.get("Content-Encoding") or "").lower()
-            raw = response.read(ARTICLE_MAX_BYTES)
+            raw = read_page(response)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"HTTP {exc.code}") from exc
     except urllib.error.URLError as exc:
@@ -367,6 +388,8 @@ def fetch_article(url: str) -> str:
     if not charset:
         declared = CHARSET_RE.search(raw[:4096])
         charset = declared.group(1).decode("ascii") if declared else "utf-8"
+    if charset.lower() in {"iso-8859-1", "latin-1", "latin1"}:
+        charset = "windows-1252"  # what browsers read: pages that say Latin-1 use its quotes and `€`
     try:
         page = raw.decode(charset, errors="replace")
     except LookupError:

@@ -18,6 +18,7 @@ Notable changes to Agent Podcast. Versions follow [Semantic Versioning](https://
 
 ### Fixed
 
+- The opening can say the date of the episode without a figure warning, and the agent is told not to cut good lines to reach zero warnings. (#5)
 - Host names and script labels now accept letters from any alphabet and match without regard to case. (#22)
 - Redirected CLI output uses UTF-8 so Unicode script text and diagnostics remain readable on Windows. (#54)
 - Release candidates such as `v0.40.19-rc0` are skipped with `stable_only`, also when only the tag says so. (#33)

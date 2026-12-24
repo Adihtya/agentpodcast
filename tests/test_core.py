@@ -618,6 +618,20 @@ def test_single_host_has_no_alternation_check():
     assert not any("in a row" in warning for warning in report["warnings"])
 
 
+def test_only_the_opening_date_of_the_episode_is_not_a_figure():
+    def figures(first, second="Fine.", edition="2026-11-25"):
+        text = f"## 01 · A\nANA: {first}\nBO: Yes.\n[Sources: -]\n\n## 02 · B\nANA: {second}\nBO: Yes.\n[Sources: 1]\n"
+        report = core.validate_script(script(text, edition=edition), make_show(), sources_map())
+        return [warning.split("`")[1] for warning in report["warnings"] if "figure" in warning]
+
+    assert figures("Wednesday, 25 November.") == figures("Miércoles, 25 de noviembre.") == []
+    assert figures("It is 25 November, and 25 ships sank.") == ["25"]
+    assert figures("It is 26 November.") == ["26"]
+    assert figures("Prices rose 25%.") == ["25%"]
+    assert figures("Hello.", "It opens on 25 November.") == ["25"]
+    assert figures("It is 25 November.", edition="special") == ["25"]
+
+
 def test_figure_inside_another_number_is_not_support():
     show = make_show()
     text = script("## 01 · Hello\nANA: It grew 10% this year.\nBO: Wow.\n[Sources: 1]\n")

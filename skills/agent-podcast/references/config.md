@@ -38,10 +38,13 @@ Schema version. Keep it at `1`.
 | `max_per_source` | integer | `2` | Maximum stories from one feed. |
 | `memory_days` | number | `7` | How long `render` remembers the stories an episode cited (in `state/covered.json`); the last episode is always remembered. `collect` drops an article cited in that time. From `0` (memory off; the file is left as it is) to `365`. |
 | `repeat_penalty` | number | `0.5` | Score multiplier for each of the last 3 episodes that carried the same story under another link, or a story of the same `scoring.families` entry. Greater than 0, at most 1; `1` turns the cool-down off. |
+| `fetch_articles` | boolean | `false` | `collect` also downloads the text of the selected articles. See below. |
 
 With the defaults, a daily show gets the same 36-hour window as before (24 h since the last episode plus 12 h of overlap) and a show every three days an 84-hour one. Inside a window anchored on the last episode, age does not affect the score: stories compete on relevance alone. `collect`, `brief` and `doctor` say which window they use and why; `collect --hours` overrides it. How it works: `docs/selection.md` in the repository.
 
 The overlap, and ongoing stories that get a new article every day, would bring back what an episode already said. So `collect` drops an article an episode cited in the last `memory_days`, and multiplies by `repeat_penalty` the score of a story the last 3 episodes already carried under another headline, or whose family they carried. Such a story can still get in if it beats fresh ones; `brief.md` then marks it as covered so the writer only tells what is new. `collect --show-all` lists what was dropped or cooled down, and why.
+
+Many feeds only carry a line or two. With `fetch_articles: true`, or `collect --fetch-articles` for one edition (`--no-fetch-articles` to skip it), `collect` opens the page of each **selected** story, and of up to two other articles about it, and saves the main text in `data/<edition>/articles/<id>.txt`. `brief.md` then shows the start of each article, and `check` compares figures with the whole text. It makes one request per article, gives up after 15 seconds without an answer or 30 in all, and only opens `http` and `https` links. A page that gives no text (a paywall, a site that refuses programs with a 403, a video, a link that only redirects with JavaScript, as Google News does) is listed and the story keeps its feed summary. The files stay in the show directory.
 
 ### `hosts`
 

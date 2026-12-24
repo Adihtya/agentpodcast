@@ -23,11 +23,14 @@ import asyncio
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import socket
 import sys
 import time
+import urllib.error
 import urllib.request
+import zlib
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,16 +52,20 @@ from core import (
     cluster_items,
     collection_window,
     drop_covered,
+    extract_article,
     iso,
     last_collection,
+    load_articles,
     load_ledger,
     load_show,
     load_yaml,
     load_source_map,
     load_sources,
+    other_coverage,
     parse_feed,
     parse_github_releases,
     render_brief,
+    save_articles,
     score_item,
     script_edition,
     quota_hint,
@@ -327,6 +334,94 @@ def fetch(url: str, tries: int = 3, timeout: int = 20) -> bytes:
     raise RuntimeError(f"{type(last).__name__}: {last}") from last
 
 
+ARTICLE_TIMEOUT = 15  # seconds without an answer
+ARTICLE_DEADLINE = 30  # seconds for a whole page, however slowly it arrives
+ARTICLE_MAX_BYTES = 5_000_000
+# The story's own article and, when other feeds carried it too, the newest of theirs.
+ARTICLES_PER_STORY = 3
+CHARSET_RE = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.I)
+
+
+def read_page(response: Any) -> bytes:
+    """The body of a page, up to a size and a total time.
+
+    The socket timeout only limits each wait, so a server that sends a few bytes at a
+    time could hold `collect` for as long as it liked.
+    """
+    deadline = time.monotonic() + ARTICLE_DEADLINE
+    parts: list[bytes] = []
+    size = 0
+    while size < ARTICLE_MAX_BYTES:
+        part = response.read1(min(65536, ARTICLE_MAX_BYTES - size))
+        if not part:
+            break
+        parts.append(part)
+        size += len(part)
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"the page took longer than {ARTICLE_DEADLINE} seconds")
+    return b"".join(parts)
+
+
+def fetch_article(url: str) -> str:
+    """The text of an article page. Raises with a short reason when there is none.
+
+    One attempt: a missing article only means a shorter dossier. The link comes from a
+    feed, so only web addresses are opened, and only a bounded amount is read.
+    """
+    if not url.lower().startswith(("http://", "https://")):
+        raise RuntimeError("not a web link")
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
+    try:
+        with urllib.request.urlopen(request, timeout=ARTICLE_TIMEOUT) as response:
+            kind = response.headers.get_content_type()
+            charset = response.headers.get_content_charset()
+            encoding = (response.headers.get("Content-Encoding") or "").lower()
+            raw = read_page(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(str(exc.reason)) from exc
+    if kind not in {"text/html", "application/xhtml+xml"}:
+        raise RuntimeError(f"not a web page ({kind})")
+    if encoding in {"gzip", "x-gzip"}:  # some servers send it unasked
+        raw = zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(raw, ARTICLE_MAX_BYTES)
+    if not charset:
+        declared = CHARSET_RE.search(raw[:4096])
+        charset = declared.group(1).decode("ascii") if declared else "utf-8"
+    if charset.lower() in {"iso-8859-1", "latin-1", "latin1"}:
+        charset = "windows-1252"  # what browsers read: pages that say Latin-1 use its quotes and `€`
+    try:
+        page = raw.decode(charset, errors="replace")
+    except LookupError:
+        page = raw.decode("utf-8", errors="replace")
+    text = extract_article(page)
+    if not text:
+        raise RuntimeError("no article text in the page (paywall, video or consent screen?)")
+    return text
+
+
+def fetch_story_texts(selected: list[dict[str, Any]]) -> tuple[dict[int, str], dict[str, str]]:
+    """({story id: article text}, {story id: why there is none}) for the selection."""
+    wanted = [
+        (index, article)
+        for index, story in enumerate(selected, 1)
+        for article in [story, *other_coverage(story)][:ARTICLES_PER_STORY]
+    ]
+    parts: dict[int, list[str]] = {}
+    errors: dict[str, str] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [(index, article, pool.submit(fetch_article, article["url"])) for index, article in wanted]
+        for index, article, future in futures:
+            try:
+                text = future.result()
+            except Exception as exc:  # noqa: BLE001 - never fatal: the summary is still there
+                errors.setdefault(str(index), str(exc)[:120] or type(exc).__name__)
+            else:
+                parts.setdefault(index, []).append(f"{article['title']}\n{article['url']}\n\n{text}")
+    texts = {index: "\n\n".join(found) for index, found in parts.items()}
+    return texts, {key: reason for key, reason in errors.items() if int(key) not in texts}
+
+
 def edition_window(
     home: Path, show: dict[str, Any], edition: str, now: datetime, hours: float | None = None
 ) -> dict[str, Any]:
@@ -422,6 +517,9 @@ def command_collect(args: argparse.Namespace) -> int:
     quota_skips: Counter[str] = Counter()
     selected = select_stories(clusters, show, quota_skips)
     hint = quota_hint(selected, show, quota_skips)
+    wants_articles = show["edition"]["fetch_articles"] if args.fetch_articles is None else args.fetch_articles
+    articles, article_errors = fetch_story_texts(selected) if wants_articles else ({}, {})
+    save_articles(out_dir, articles)
 
     payload = {
         "edition": edition,
@@ -448,7 +546,13 @@ def command_collect(args: argparse.Namespace) -> int:
     )
     (out_dir / "selected.json").write_text(
         json.dumps(
-            {"edition": edition, "generated_at": iso(now), "window": window, "selected": selected},
+            {
+                "edition": edition,
+                "generated_at": iso(now),
+                "window": window,
+                "article_errors": article_errors,
+                "selected": selected,
+            },
             ensure_ascii=False,
             indent=2,
         ),
@@ -482,6 +586,10 @@ def command_collect(args: argparse.Namespace) -> int:
         say(f"     {story['source_name']} · {story['url']}")
         if story.get("cooldown"):
             say(f"     {memory_note(story)}")
+    if wants_articles:
+        say(f"\nArticle text: {len(articles)} of {len(selected)} stories")
+        for index, reason in article_errors.items():
+            say(f"  - [{index}] summary only: {reason}")
     if args.show_all:
         chosen = {story["url"] for story in selected}
         rest = [cluster for cluster in clusters if cluster["url"] not in chosen]
@@ -538,7 +646,15 @@ def command_brief(args: argparse.Namespace) -> int:
             extra_parts.append(path.read_text(encoding=TEXT_ENCODING).strip())
         else:
             warn(f"extra file not found: {extra_path}")
-    brief = render_brief(show, edition, selected, "\n\n".join(extra_parts), payload.get("window"))
+    brief = render_brief(
+        show,
+        edition,
+        selected,
+        "\n\n".join(extra_parts),
+        payload.get("window"),
+        load_articles(edition_dir),
+        payload.get("article_errors"),
+    )
     target = edition_dir / "brief.md"
     target.write_text(brief, encoding="utf-8")
     say(str(target))
@@ -691,6 +807,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="replace the selection even if the edition already has a script or an mp3",
+    )
+    collect.add_argument(
+        "--fetch-articles",
+        action=argparse.BooleanOptionalAction,
+        help="download the text of the selected articles (default: edition.fetch_articles)",
     )
     collect.set_defaults(func=command_collect)
 

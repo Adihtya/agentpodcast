@@ -66,16 +66,16 @@ What the diagram shows:
 - **Selection is reproducible.** `collect` only depends on the config, the feeds, the clock, when the last episode was collected (in `state/editions.json`), which sets the window, and what recent episodes cited (in `state/covered.json`). The same inputs give the same stories. See [How stories are selected](selection.md).
 - **The model cannot skip the checks.** The agent only writes `script.md`; the mp3 comes out of `render`, which runs the same validation as `check` and refuses a script with errors.
 - **The episode number has one owner.** `render` assigns it in `state/editions.json`; neither the agent nor the script sets it.
-- **Network use is explicit.** Feeds in `collect`, the TTS provider in `render`, and whatever the agent opens to verify a story or deliver the episode.
+- **Network use is explicit.** Feeds in `collect`, and the selected articles when `edition.fetch_articles` is on, the TTS provider in `render`, and whatever the agent opens to verify a story or deliver the episode.
 
 ## The steps of an episode
 
 | # | Step | Who | Reads | Writes |
 |---|------|-----|-------|--------|
-| 1 | `collect` | engine | `config/`, the feeds, `state/editions.json` (for the window), `state/covered.json` (to avoid repeats) | `data/<edition>/candidates.json`, `selected.json` |
-| 2 | `brief` | engine | `selected.json`, `show.yaml` | `data/<edition>/brief.md` |
+| 1 | `collect` | engine | `config/`, the feeds, `state/editions.json` (for the window), `state/covered.json` (to avoid repeats) | `data/<edition>/candidates.json`, `selected.json`, `articles/` (optional) |
+| 2 | `brief` | engine | `selected.json`, `articles/`, `show.yaml` | `data/<edition>/brief.md` |
 | 3 | write | agent | `brief.md`, the original articles | `data/<edition>/script.md` |
-| 4 | `check` | engine | `script.md`, `selected.json` | nothing: errors and warnings on screen |
+| 4 | `check` | engine | `script.md`, `selected.json`, `articles/` | nothing: errors and warnings on screen |
 | 5 | `render` | engine | `script.md`, the TTS provider | `output/<edition>.mp3`, `data/<edition>/sources.md`, `state/editions.json`, `state/covered.json` |
 | 6 | deliver | agent | the mp3 and `sources.md` | your chat, a folder, or both |
 
@@ -127,7 +127,7 @@ How to set one up: [Scheduling](scheduling.md).
 |---|---|---|
 | `config/` | `show.yaml` and `sources.yaml` | you or the agent |
 | `scripts/` | the show's own copy of the engine | `init` (refreshed with `init --update`) |
-| `data/<edition>/` | `candidates.json`, `selected.json`, `brief.md`, `script.md`, `sources.md` | `collect`, `brief`, the agent, `render` |
+| `data/<edition>/` | `candidates.json`, `selected.json`, `articles/`, `brief.md`, `script.md`, `sources.md` | `collect`, `brief`, the agent, `render` |
 | `output/` | one mp3 per edition | `render` |
 | `state/` | `editions.json`: each episode's number and when its stories were collected; `collect` reads it to set the window. `covered.json`: the stories each recent episode cited; `collect` reads it so they are not repeated | `render` |
 | `cache/tts/<edition>/` | synthesised lines, reused by a second render of the same edition | `render` |

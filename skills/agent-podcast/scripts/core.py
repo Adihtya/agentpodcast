@@ -653,9 +653,10 @@ def matches(text: str, phrase: str) -> bool:
     needle = strip_accents(fold(phrase)).strip()
     if not needle:
         return False
-    if re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", needle):
+    # Recompose Hangul syllables decomposed by strip_accents before checking the range.
+    if re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", unicodedata.normalize("NFC", needle)):
         return needle in haystack
-    return re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack) is not None
+    return re.search(rf"(?<![^\W_]){re.escape(needle)}(?![^\W_])", haystack) is not None
 
 
 def canonical_url(url: str) -> str:

@@ -1257,6 +1257,11 @@ def test_matches_keeps_cjk_substring_search():
         ("AIが変える未来", "AI"),
         ("AI가 바꾼다", "AI"),
         ("อ่านข่าววันนี้", "ข่าว"),
+        ("苹果发布iPhone新机", "新机"),
+        ("5G手机销量", "手机"),
+        ("AI芯片出口", "芯片"),
+        ("NVIDIA株価", "株価"),
+        ("KBS뉴스", "뉴스"),
     ],
 )
 def test_matches_keywords_next_to_unspaced_scripts(text, keyword):

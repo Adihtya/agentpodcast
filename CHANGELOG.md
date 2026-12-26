@@ -19,7 +19,6 @@ Notable changes to Agent Podcast. Versions follow [Semantic Versioning](https://
 ### Fixed
 
 - Story filters now respect word boundaries in Cyrillic, Greek and Polish while still matching keywords alongside Chinese, Japanese, Korean and Thai text. (#65)
-
 - The opening can say the date of the episode without a figure warning, and the agent is told not to cut good lines to reach zero warnings. (#5)
 - Host names and script labels now accept letters from any alphabet and match without regard to case. (#22)
 - Redirected CLI output uses UTF-8 so Unicode script text and diagnostics remain readable on Windows. (#54)

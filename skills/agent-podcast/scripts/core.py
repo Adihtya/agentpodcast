@@ -662,7 +662,9 @@ def matches(text: str, phrase: str) -> bool:
     if not needle:
         return False
     word_char = rf"[^\W_{UNSPACED}]"
-    return re.search(rf"(?<!{word_char}){re.escape(needle)}(?!{word_char})", haystack) is not None
+    left = rf"(?<!{word_char})" if re.match(word_char, needle[0]) else ""
+    right = rf"(?!{word_char})" if re.match(word_char, needle[-1]) else ""
+    return re.search(rf"{left}{re.escape(needle)}{right}", haystack) is not None
 
 
 def canonical_url(url: str) -> str:
